@@ -936,10 +936,12 @@ def run_job(lane, job):
                 argv += ["--working-dir", jasna_work]
             if CFG["jasna_encoder_settings"]:
                 argv += ["--encoder-settings", str(CFG["jasna_encoder_settings"])]
-            if CFG["jasna_no_compile"]:
+            # --no-compile-basicvsrpp is rejected by jasna for LTX without an auto-split
+            if CFG["jasna_no_compile"] and (not restoration or split):
                 argv.append("--no-compile")
             if restoration:
-                argv += ["--restoration-model", restoration]
+                # jasna >=0.13 would save 60 fps at 30 fps with LTX; replace-original must keep the rate
+                argv += ["--restoration-model", restoration, "--keep-frame-rate"]
             if split:
                 argv += ["--ltx-auto-split", str(split)]
             elif not preview_on and _jasna_can_fragment(CFG["jasna_exe"]):
@@ -956,6 +958,10 @@ def run_job(lane, job):
             # default. All rtx params are validated against jasna's accepted choices so
             # a bad override (e.g. a hand-crafted API call) can't fail the whole job.
             secondary = str(o.get("secondary") or CFG.get("jasna_secondary") or "").strip()
+            if restoration and secondary not in ("", "none", "rtx-super-res"):
+                # jasna >=0.13 rejects any other secondary restoration with LTX (even with an auto-split)
+                push_log(jid, "decensor: LTX supports only the RTX secondary pass; ignoring '%s'" % secondary, "warn")
+                secondary = ""
             if secondary and secondary != "none":
                 argv += ["--secondary-restoration", secondary]
                 if secondary == "rtx-super-res":
@@ -1453,7 +1459,7 @@ def log_since_cursor(jid, after):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "stashify-winrunner/1.11.1"
+    server_version = "stashify-winrunner/1.12.0"
     # Keep connections open between requests (every response carries its length).
     # A new connection per poll piled up thousands of lingering closed ones on
     # Windows, and new connects that collided with them were dropped.
