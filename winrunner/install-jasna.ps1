@@ -10,7 +10,7 @@
 #   ... -InstallDir "F:\Jasna"      # default: %LOCALAPPDATA%\StashifyRunner\jasna
 #   ... -SkipDownload               # parts already in $InstallDir\parts
 param(
-    [string]$Version = "0.12.4",
+    [string]$Version = "0.13.0",
     [string]$Root = "$env:LOCALAPPDATA\StashifyRunner",
     [string]$InstallDir = "",
     [switch]$SkipDownload
@@ -43,7 +43,9 @@ if (-not $SkipDownload) {
         }
     }
 }
-$parts = @(Get-ChildItem $partsDir -Filter "*.7z.0*" | Sort-Object Name | ForEach-Object { $_.Name })
+# only this version's parts: an older download left in $partsDir must not be extracted instead
+$parts = @(Get-ChildItem $partsDir -Filter "*$verNum*.7z.0*" | Sort-Object Name | ForEach-Object { $_.Name })
+if (-not $parts) { $parts = @(Get-ChildItem $partsDir -Filter "*.7z.0*" | Sort-Object Name | ForEach-Object { $_.Name }) }
 if (-not $parts) { throw "no .7z parts in $partsDir (use -SkipDownload only if parts are present)" }
 
 # --- find or fetch a 7z extractor ---
@@ -59,20 +61,40 @@ if (-not $sevenZip) {
 }
 
 # --- extract (first part implies the rest) ---
-Write-Host "extracting to $InstallDir ..." -ForegroundColor Cyan
-& $sevenZip x -y "-o$InstallDir" (Join-Path $partsDir $parts[0])
+# Into a folder of its own, as the release notes ask for a full download: files of the
+# previous version must not mix with the new ones (0.13 also needs NEW LTX models).
+$extractDir = Join-Path $InstallDir "v$verNum"
+New-Item -ItemType Directory -Force $extractDir | Out-Null
+Write-Host "extracting to $extractDir ..." -ForegroundColor Cyan
+& $sevenZip x -y "-o$extractDir" (Join-Path $partsDir $parts[0])
 if ($LASTEXITCODE -ne 0) { throw "extraction failed" }
 
-$exe = Get-ChildItem -Path $InstallDir -Recurse -Filter "jasna*.exe" |
+$exe = Get-ChildItem -Path $extractDir -Recurse -Filter "jasna*.exe" |
     Where-Object { $_.Name -match '^jasna(-cli)?\.exe$' } |
     Sort-Object { $_.Name -ne 'jasna-cli.exe' } | Select-Object -First 1
-if (-not $exe) { throw "no jasna executable found under $InstallDir after extraction" }
+if (-not $exe) { throw "no jasna executable found under $extractDir after extraction" }
 Write-Host "jasna executable: $($exe.FullName)" -ForegroundColor Green
 
 # --- point the runner config at it (BOM-free write; PS5 Set-Content adds a BOM) ---
 if (-not (Test-Path $cfgPath)) { throw "runner config not found at $cfgPath - run install.ps1 first" }
 $cfg = Get-Content $cfgPath -Raw | ConvertFrom-Json
+$prevExe = $cfg.jasna_exe
 $cfg | Add-Member -NotePropertyName jasna_exe -NotePropertyValue $exe.FullName -Force
+
+# --- carry over the previous install's model_weights (release notes recommend it): optional
+# models, TensorRT engines and compile caches, so the first job does not prepare them again.
+# Never the old ltx-restore (0.13 LTX models are new; the runner downloads them on the first
+# LTX job) and never over a file the new release ships.
+if ($prevExe -and (Test-Path $prevExe)) {
+    $oldMw = Join-Path (Split-Path $prevExe -Parent) "model_weights"
+    $newMw = Join-Path $exe.DirectoryName "model_weights"
+    if ((Test-Path $oldMw) -and ($oldMw -ne $newMw)) {
+        Write-Host "copying model_weights from the previous install (without ltx-restore) ..." -ForegroundColor Cyan
+        & robocopy.exe $oldMw $newMw /E /XC /XN /XO /XD ltx-restore /NFL /NDL /NJH /NJS /NP | Out-Null
+        if ($LASTEXITCODE -ge 8) { Write-Warning "copying model_weights failed (robocopy $LASTEXITCODE); the first job prepares them again" }
+        $global:LASTEXITCODE = 0
+    }
+}
 # jasna >=0.8.0 dropped --working-directory (writes output in place); the runner
 # must not pass it. (v0.8.0 also needs Nvidia driver >=610 on Windows.)
 $inPlace = try { [version]$verNum -ge [version]"0.8.0" } catch { $true }

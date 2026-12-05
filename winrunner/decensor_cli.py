@@ -24,6 +24,11 @@ import tempfile
 import threading
 import subprocess
 
+try:
+    from . import ltx_models
+except ImportError:  # standalone Windows runner
+    import ltx_models
+
 IS_WIN = os.name == "nt"
 NOWIN = subprocess.CREATE_NO_WINDOW if IS_WIN else 0
 HEARTBEAT_SECS = 25   # report liveness this often during silent phases (was 60)
@@ -39,6 +44,21 @@ _RE_FPS_GLUED = re.compile(r"([\d.]+)\s*fps\b", re.IGNORECASE)
 
 def log(m):
     print(m, flush=True)
+
+
+LTX_NEW_MODELS_MIN = (0, 13, 0)   # LTX files of older releases are invalid; jasna only offers a terminal prompt
+RETARGET_MODES_MIN = (0, 13, 0)   # --retarget-high-fps takes auto|on|off (a bare flag before)
+
+
+def jasna_version(exe):
+    """(major, minor, patch) from `jasna --version`, or None when it can't be read."""
+    try:
+        r = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=120,
+                           creationflags=NOWIN)
+        m = re.search(r"(\d+)\.(\d+)\.(\d+)", r.stdout or "")
+        return tuple(int(x) for x in m.groups()) if r.returncode == 0 and m else None
+    except (OSError, subprocess.SubprocessError):
+        return None
 
 
 def _gpu_stats():
@@ -234,6 +254,9 @@ def main():
                          "output in place; skip the temp working dir entirely.")
     ap.add_argument("--fmp4", action="store_true",
                     help="make a direct export readable for previews as it is encoded")
+    ap.add_argument("--keep-frame-rate", action="store_true",
+                    help="jasna >=0.13 saves 60 fps video at 30 fps with LTX by default; pass "
+                         "--retarget-high-fps off so every frame is kept (no-op on older jasna)")
     ap.add_argument("--extra", default="", help="extra raw args appended to jasna")
     ap.add_argument("--restoration-model", default="",
                     help="jasna restoration model: empty = BasicVSR++ (fast); ltx-basic | ltx | "
@@ -267,6 +290,16 @@ def main():
         log(f"error: input not found: {args.input}")
         return 2
     os.makedirs(args.output_dir, exist_ok=True)
+
+    jver = jasna_version(args.jasna) if (args.restoration_model.startswith("ltx") or args.keep_frame_rate) else None
+    if args.restoration_model.startswith("ltx") and jver and jver >= LTX_NEW_MODELS_MIN:
+        # no terminal here for jasna's "Download? [y/N]" prompt: fetch the models ourselves
+        try:
+            ltx_models.ensure(os.path.join(os.path.dirname(args.jasna), "model_weights", "ltx-restore"),
+                              args.restoration_model, ".".join(map(str, jver)), log)
+        except (OSError, RuntimeError, ValueError) as exc:
+            log("error: could not prepare the LTX model files: %s" % exc)
+            return 1
 
     stem = os.path.splitext(os.path.basename(args.input))[0]
     out_path = os.path.join(args.output_dir, stem + "_decensored.mp4")
@@ -308,6 +341,9 @@ def main():
             argv += ["--ltx-auto-split", str(args.ltx_auto_split)]
         log("decensor: restoration model = " + args.restoration_model +
             (" (big mosaics only, >= %s%% of frame height)" % args.ltx_auto_split if args.ltx_auto_split else ""))
+    if args.keep_frame_rate and jver and jver >= RETARGET_MODES_MIN:
+        # jasna 0.13 default "auto" saves 60 fps as 30 fps with LTX; the original must keep its rate
+        argv += ["--retarget-high-fps", "off"]
     den = (args.denoise or "").strip().lower()
     if den in ("low", "medium", "high"):
         argv += ["--denoise", den]

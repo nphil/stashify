@@ -86,9 +86,11 @@ PRESETS = {
 
 
 def preset_args(key):
-    """The jasna options a preset stands for. Never --ltx-fast (RTX 50 only)."""
+    """The jasna options a preset stands for. Never --ltx-fast (RTX 50 only). Jasna 0.13 saves 60 fps
+    at 30 fps with LTX unless told otherwise; the result replaces the original, so keep every frame."""
     p = PRESETS[key]
-    return ["--restoration-model-name", p["model"]] + (["--ltx-large-canvas"] if p["large_canvas"] else [])
+    return (["--restoration-model-name", p["model"]] + (["--ltx-large-canvas"] if p["large_canvas"] else [])
+            + ["--retarget-high-fps", "off"])
 
 
 # -- hardware / pricing knowledge ------------------------------------------------ #
@@ -98,7 +100,7 @@ IMAGE = "ubuntu:24.04"
 RELEASE_API = "https://api.github.com/repos/Kruk2/jasna/releases/latest"
 RELEASE_URL_PREFIX = "https://github.com/Kruk2/jasna/releases/download/"
 ASSET_RE = re.compile(r"^jasna-linux-nvidia-[A-Za-z0-9._-]*part\d+$")
-RELEASE_GB_FALLBACK = 4.7          # v0.12.4: 3 parts, 4.63 GB (only used for the estimate)
+RELEASE_GB_FALLBACK = 4.64         # v0.13.0: 3 parts, 4.64 GB (only used for the estimate)
 RELEASE_CACHE_S = 3600
 # Transcode needs an ffmpeg with NVENC. The static GPL build from the FFmpeg-Builds project has it
 # (and libx265) in one file that loads the driver's encoder library at run time, so the plain

@@ -27,9 +27,9 @@ import jobprogress                   # noqa: E402
 
 SCENE = {"id": "5", "title": "My Scene [1080p]", "duration": 600.0, "size": 50_000_000,
          "height": 1080, "width": 1920}
-BASE = "https://github.com/Kruk2/jasna/releases/download/v0.12.4/"
-PARTS = ["jasna-linux-nvidia-0.12.4.tar.zst.part00%d" % i for i in range(3)]
-RELEASE = {"tag": "v0.12.4", "gb": 4.6,
+BASE = "https://github.com/Kruk2/jasna/releases/download/v0.13.0/"
+PARTS = ["jasna-linux-nvidia-0.13.0.tar.zst.part00%d" % i for i in range(3)]
+RELEASE = {"tag": "v0.13.0", "gb": 4.6,
            "assets": [{"name": n, "url": BASE + n, "size": 1_500_000_000} for n in PARTS]}
 
 
@@ -143,10 +143,12 @@ class PresetTest(unittest.TestCase):
         self.assertEqual(set(cj.PRESETS), {"close-ups", "detail", "detail-close-ups"})
         self.assertEqual({p["label"] for p in cj.PRESETS.values()},
                          {"Sharper close-ups", "High detail", "High detail + sharper close-ups"})
-        self.assertEqual(cj.preset_args("close-ups"), ["--restoration-model-name", "ltx", "--ltx-large-canvas"])
-        self.assertEqual(cj.preset_args("detail"), ["--restoration-model-name", "ltx-8step"])
+        # Jasna 0.13 would otherwise save 60 fps at 30 fps with LTX; the result replaces the original
+        keep = ["--retarget-high-fps", "off"]
+        self.assertEqual(cj.preset_args("close-ups"), ["--restoration-model-name", "ltx", "--ltx-large-canvas"] + keep)
+        self.assertEqual(cj.preset_args("detail"), ["--restoration-model-name", "ltx-8step"] + keep)
         self.assertEqual(cj.preset_args("detail-close-ups"),
-                         ["--restoration-model-name", "ltx-8step", "--ltx-large-canvas"])
+                         ["--restoration-model-name", "ltx-8step", "--ltx-large-canvas"] + keep)
 
     def test_never_fast_never_normal_never_plain_standard(self):
         for key in cj.PRESETS:
@@ -627,19 +629,38 @@ class ReleaseTest(unittest.TestCase):
         cj._release_cache.update(at=0.0, data=None)
 
     def gh(self, parts=3, base=BASE, extra=()):
-        assets = [{"name": "jasna-linux-nvidia-0.12.4.tar.zst.part%03d" % i,
-                   "browser_download_url": base + "jasna-linux-nvidia-0.12.4.tar.zst.part%03d" % i,
+        assets = [{"name": "jasna-linux-nvidia-0.13.0.tar.zst.part%03d" % i,
+                   "browser_download_url": base + "jasna-linux-nvidia-0.13.0.tar.zst.part%03d" % i,
                    "size": 1_000_000_000} for i in range(parts)]
-        assets.append({"name": "jasna-windows-nvidia-0.12.4.zip", "browser_download_url": base + "jasna-windows-nvidia-0.12.4.zip", "size": 5})
-        return {"tag_name": "v0.12.4", "assets": list(extra) + assets}
+        assets.append({"name": "jasna-windows-nvidia-0.13.0.zip", "browser_download_url": base + "jasna-windows-nvidia-0.13.0.zip", "size": 5})
+        return {"tag_name": "v0.13.0", "assets": list(extra) + assets}
 
     def test_picks_the_linux_parts_in_order(self):
         data = self.gh()
         data["assets"].reverse()
         rel = cj.release_assets(http_get=lambda url: data, now=1000.0)
         self.assertEqual([a["name"] for a in rel["assets"]], PARTS)
-        self.assertEqual(rel["tag"], "v0.12.4")
+        self.assertEqual(rel["tag"], "v0.13.0")
         self.assertAlmostEqual(rel["gb"], 3.0)
+
+    def test_the_real_0_13_0_asset_list_yields_only_the_three_linux_nvidia_parts(self):
+        # names and sizes as published for v0.13.0: AMD builds, Windows builds and the small
+        # patch-from-0.12.4 archives (no .partNNN) sit next to the parts and must not be picked
+        sizes = {"jasna-linux-amd-0.13.0.tar.zst.part000": 2097152000,
+                 "jasna-linux-amd-0.13.0.tar.zst.part001": 1559225100,
+                 "jasna-linux-amd-patch-v0.12.4-to-0.13.0.tar.zst": 339225144,
+                 "jasna-linux-nvidia-0.13.0.tar.zst.part002": 445095640,
+                 "jasna-linux-nvidia-0.13.0.tar.zst.part000": 2097152000,
+                 "jasna-linux-nvidia-0.13.0.tar.zst.part001": 2097152000,
+                 "jasna-linux-nvidia-patch-v0.12.4-to-0.13.0.tar.zst": 337832832,
+                 "jasna-windows-nvidia-0.13.0.7z.001": 2097152000,
+                 "jasna-windows-nvidia-patch-v0.12.4-to-0.13.0.7z": 106767085}
+        data = {"tag_name": "v0.13.0", "assets": [
+            {"name": n, "browser_download_url": BASE + n, "size": z} for n, z in sizes.items()]}
+        rel = cj.release_assets(http_get=lambda url: data, now=1000.0)
+        self.assertEqual([a["name"] for a in rel["assets"]], PARTS)
+        self.assertAlmostEqual(rel["gb"], 4.639, places=3)
+        self.assertAlmostEqual(cj.RELEASE_GB_FALLBACK, rel["gb"], places=1)
 
     def test_asks_github_for_the_latest_release_of_the_right_repo(self):
         seen = []
@@ -1160,10 +1181,11 @@ class PlanArgsTest(unittest.TestCase):
     """The exact Jasna options for each operation."""
 
     def test_job_args(self):
-        self.assertEqual(cj.job_args("detail"), ["--restoration-model-name", "ltx-8step"])
+        self.assertEqual(cj.job_args("detail"),
+                         ["--restoration-model-name", "ltx-8step", "--retarget-high-fps", "off"])
         self.assertEqual(cj.job_args("detail", cj.Plan()), cj.preset_args("detail"))
         self.assertEqual(cj.job_args("close-ups", cj.plan_from_body(UPSCALE)),
-                         ["--restoration-model-name", "ltx", "--ltx-large-canvas",
+                         ["--restoration-model-name", "ltx", "--ltx-large-canvas", "--retarget-high-fps", "off",
                           "--upscale", "span", "--upscale-height", "2160"])
         self.assertEqual(cj.job_args(None, cj.plan_from_body({"op": "upscale", "upscale": "rtx-super-res",
                                                               "upscale_height": 1440})),
@@ -1171,17 +1193,20 @@ class PlanArgsTest(unittest.TestCase):
 
     def test_preset_args_are_not_shared(self):
         cj.job_args("detail", cj.plan_from_body(UPSCALE))
-        self.assertEqual(cj.preset_args("detail"), ["--restoration-model-name", "ltx-8step"])
+        self.assertEqual(cj.preset_args("detail"),
+                         ["--restoration-model-name", "ltx-8step", "--retarget-high-fps", "off"])
 
     def test_the_command(self):
         cmd = cj.run_command("/root/in/source.mkv", "detail", cj.plan_from_body(UPSCALE))
         self.assertIn("./jasna --input /root/in/source.mkv --output %s" % cj.REMOTE_OUT, cmd)
-        self.assertIn("--restoration-model-name ltx-8step --upscale span --upscale-height 2160 --log-level info", cmd)
+        self.assertIn("--restoration-model-name ltx-8step --retarget-high-fps off --upscale span "
+                      "--upscale-height 2160 --log-level info", cmd)
         plain = cj.run_command("/root/in/source.mkv", "detail")
         self.assertNotIn("--upscale", plain)
         self.assertEqual(plain, cj.run_command("/root/in/source.mkv", "detail", cj.Plan()))
         alone = cj.run_command("/root/in/source.mkv", None, cj.plan_from_body({"op": "upscale"}))
         self.assertNotIn("--restoration-model-name", alone)
+        self.assertNotIn("--retarget-high-fps", alone)            # nothing is restored, so no LTX rate rule
         self.assertIn("--no-compile-basicvsrpp --upscale span --upscale-height 2160", alone)
 
     def test_the_file_suffix_follows_core(self):
