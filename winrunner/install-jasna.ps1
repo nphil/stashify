@@ -10,7 +10,7 @@
 #   ... -InstallDir "F:\Jasna"      # default: %LOCALAPPDATA%\StashifyRunner\jasna
 #   ... -SkipDownload               # parts already in $InstallDir\parts
 param(
-    [string]$Version = "0.13.0",
+    [string]$Version = "0.13.2",
     [string]$Root = "$env:LOCALAPPDATA\StashifyRunner",
     [string]$InstallDir = "",
     [switch]$SkipDownload
@@ -82,15 +82,16 @@ $prevExe = $cfg.jasna_exe
 $cfg | Add-Member -NotePropertyName jasna_exe -NotePropertyValue $exe.FullName -Force
 
 # --- carry over the previous install's model_weights (release notes recommend it): optional
-# models, TensorRT engines and compile caches, so the first job does not prepare them again.
-# Never the old ltx-restore (0.13 LTX models are new; the runner downloads them on the first
-# LTX job) and never over a file the new release ships.
+# models, TensorRT engines, compile caches and the LTX models (15-28 GB), so the first job does
+# not prepare them again. Never over a file the new release ships. LTX files of another model
+# release are safe to copy: the runner checks each against Hugging Face's size and sha256 before
+# every LTX job and replaces any that do not match.
 if ($prevExe -and (Test-Path $prevExe)) {
     $oldMw = Join-Path (Split-Path $prevExe -Parent) "model_weights"
     $newMw = Join-Path $exe.DirectoryName "model_weights"
     if ((Test-Path $oldMw) -and ($oldMw -ne $newMw)) {
-        Write-Host "copying model_weights from the previous install (without ltx-restore) ..." -ForegroundColor Cyan
-        & robocopy.exe $oldMw $newMw /E /XC /XN /XO /XD ltx-restore /NFL /NDL /NJH /NJS /NP | Out-Null
+        Write-Host "copying model_weights from the previous install ..." -ForegroundColor Cyan
+        & robocopy.exe $oldMw $newMw /E /XC /XN /XO /NFL /NDL /NJH /NJS /NP | Out-Null
         if ($LASTEXITCODE -ge 8) { Write-Warning "copying model_weights failed (robocopy $LASTEXITCODE); the first job prepares them again" }
         $global:LASTEXITCODE = 0
     }

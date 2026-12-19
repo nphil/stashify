@@ -3,6 +3,7 @@ prompt) and the decensor wrapper's Jasna-version-dependent flags. No network, no
 
 import hashlib
 import io
+import json
 import os
 import shutil
 import sys
@@ -152,6 +153,29 @@ class EnsureTest(unittest.TestCase):
         self.assertEqual(net.asked, [])
 
 
+class ModelBranchTest(unittest.TestCase):
+    """The models of a Jasna release live on the newest branch not newer than it, not one per release."""
+    PUBLISHED = ["0.12.1", "0.13.0", "main"]           # Hugging Face refs as of Jasna 0.13.2
+
+    def test_a_release_without_new_models_uses_the_last_model_branch(self):
+        self.assertEqual(ltx_models.model_branch((0, 13, 2), self.PUBLISHED), "0.13.0")
+        self.assertEqual(ltx_models.model_branch((0, 13, 0), self.PUBLISHED), "0.13.0")
+        self.assertEqual(ltx_models.model_branch((0, 12, 4), self.PUBLISHED), "0.12.1")
+
+    def test_a_jasna_older_than_every_model_branch_is_an_error(self):
+        with self.assertRaises(RuntimeError):
+            ltx_models.model_branch((0, 12, 0), self.PUBLISHED)
+
+    def test_the_mirror_answers_when_hugging_face_does_not(self):
+        body = io.BytesIO(json.dumps({"branches": [{"name": n} for n in self.PUBLISHED]}).encode())
+        response = mock.MagicMock()
+        response.__enter__.return_value = body
+        with mock.patch.object(ltx_models.urllib.request, "urlopen",
+                               side_effect=[urllib.error.URLError("down"), response]) as urlopen:
+            self.assertEqual(ltx_models.model_branch((0, 13, 2)), "0.13.0")
+        self.assertIn("hf-mirror.com", urlopen.call_args[0][0].full_url)
+
+
 class WrapperTest(unittest.TestCase):
     """decensor_cli.main: what it prepares and passes depends on the Jasna version."""
 
@@ -172,19 +196,33 @@ class WrapperTest(unittest.TestCase):
         proc.poll.return_value = 1
         with mock.patch.object(sys, "argv", argv), \
                 mock.patch.object(decensor_cli, "jasna_version", return_value=version), \
+                mock.patch.object(decensor_cli.ltx_models, "model_branch", side_effect=self.branch), \
                 mock.patch.object(decensor_cli.ltx_models, "ensure") as ensure, \
                 mock.patch.object(decensor_cli.subprocess, "Popen", return_value=proc) as popen, \
                 mock.patch.object(decensor_cli, "log"):
             rc = decensor_cli.main()
         return rc, ensure, (popen.call_args[0][0] if popen.called else None)
 
+    @staticmethod
+    def branch(version, resolve=ltx_models.model_branch):   # the real one: the test patches the module's
+        return resolve(version, ModelBranchTest.PUBLISHED)
+
     def test_jasna_0_13_gets_its_ltx_models_prepared_and_keeps_every_frame(self):
-        rc, ensure, argv = self.run_main((0, 13, 0), "--restoration-model", "ltx-8step", "--keep-frame-rate")
+        rc, ensure, argv = self.run_main((0, 13, 2), "--restoration-model", "ltx-8step", "--keep-frame-rate")
         directory, model, branch = ensure.call_args[0][:3]
         self.assertEqual((directory, model, branch),
                          (os.path.join(self.dir, "model_weights", "ltx-restore"), "ltx-8step", "0.13.0"))
         self.assertEqual(argv[argv.index("--retarget-high-fps") + 1], "off")
         self.assertEqual(argv[argv.index("--restoration-model-name") + 1], "ltx-8step")
+
+    def test_high_quality_keeps_ltx_on_every_mosaic_and_balanced_keeps_its_split(self):
+        # jasna >= 0.13.1 would send mosaics under 9% of the height to BasicVSR++ if the flag were left out
+        rc, ensure, high = self.run_main((0, 13, 2), "--restoration-model", "ltx")
+        self.assertEqual(high[high.index("--ltx-auto-split") + 1], "0")
+        rc, ensure, balanced = self.run_main((0, 13, 2), "--restoration-model", "ltx", "--ltx-auto-split", "12")
+        self.assertEqual(balanced[balanced.index("--ltx-auto-split") + 1], "12")
+        rc, ensure, basic = self.run_main((0, 13, 2), "--restoration-model", "basicvsrpp")
+        self.assertNotIn("--ltx-auto-split", basic)       # jasna rejects it without an LTX model
 
     def test_a_failed_model_download_stops_before_jasna_starts(self):
         proc = mock.Mock()
@@ -192,6 +230,7 @@ class WrapperTest(unittest.TestCase):
                 "--in-place", "--restoration-model", "ltx"]
         with mock.patch.object(sys, "argv", argv), \
                 mock.patch.object(decensor_cli, "jasna_version", return_value=(0, 13, 0)), \
+                mock.patch.object(decensor_cli.ltx_models, "model_branch", return_value="0.13.0"), \
                 mock.patch.object(decensor_cli.ltx_models, "ensure", side_effect=RuntimeError("no space")), \
                 mock.patch.object(decensor_cli.subprocess, "Popen", return_value=proc) as popen, \
                 mock.patch.object(decensor_cli, "log") as log:

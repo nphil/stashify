@@ -67,13 +67,22 @@ the tray is a separate password-less **`StashifyRunnerTray`** logon task; a smal
 keeps failing), opens the firewall for the LAN, and starts the tray.
 Re-run any time to update. `uninstall.ps1` removes it.
 
-`install-jasna.ps1` downloads the ~4.1 GB self-contained
+`install-jasna.ps1` downloads the ~3.7 GB self-contained
 [Jasna](https://github.com/Kruk2/jasna) release, extracts it (7-Zip, auto-fetched
 if missing), points `config.json` at `jasna.exe`, and restarts the runner —
 after which the node advertises `decensor` + `decensor+upscale` automatically.
 The **first** decensor job compiles TensorRT engines (15–60 min of "still
 running" heartbeats; engines are cached next to the model files). 10 GB VRAM is
 fine at the default `jasna_max_clip_size` of 90.
+
+LTX jobs (Jasna 0.13+) need extra model files that Jasna only offers to download
+at a terminal prompt, so `decensor_cli.py` fetches them itself before Jasna
+starts (`ltx_models.py`: the newest Hugging Face branch not newer than the
+installed Jasna, sha256-checked; `install-jasna.ps1` copies the previous
+install's files so an update does not download them again). The dashboard's
+quality choice is always passed as `--ltx-auto-split`: High = `0` (LTX on every
+mosaic), Balanced = `12`. Leaving it out would let Jasna 0.13.1+ apply its own
+9% default.
 
 ## Point the coordinator at it
 

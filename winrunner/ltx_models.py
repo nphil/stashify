@@ -3,8 +3,8 @@
 Jasna >= 0.13 refuses to start an LTX job whose model files are missing or from an older
 release unless it can ask "Download? [y/N]" on a terminal; the runner has none. This
 downloads the files the chosen --restoration-model-name needs from the same place Jasna
-does (huggingface.co/Kruk2/ltx-restore, branch = the Jasna version, hf-mirror.com as
-fallback), verifies them against the sha256 Hugging Face publishes, and puts them where
+does (huggingface.co/Kruk2/ltx-restore, hf-mirror.com as fallback; see model_branch for the
+branch), verifies them against the sha256 Hugging Face publishes, and puts them where
 Jasna looks (<jasna dir>/model_weights/ltx-restore, ".enc" names as the frozen build uses).
 
 Stdlib only (runs inside the runner's venv next to decensor_cli.py).
@@ -21,6 +21,7 @@ REPO = "Kruk2/ltx-restore"
 SOURCES = ("https://huggingface.co/%s/resolve/{branch}" % REPO,
            "https://hf-mirror.com/%s/resolve/{branch}" % REPO)
 TREE_API = "https://huggingface.co/api/models/%s/tree/{branch}" % REPO
+REFS_APIS = tuple("%s/api/models/%s/refs" % (host, REPO) for host in ("https://huggingface.co", "https://hf-mirror.com"))
 MARKS = ".stashify-verified.json"        # name -> {size, mtime_ns, sha256} of files we verified
 CHUNK = 1 << 22
 LOG_EVERY = 15.0                         # seconds between progress lines (the stall watchdog needs output)
@@ -44,6 +45,34 @@ def needed_names(model):
     if model not in TRANSFORMERS:
         raise ValueError("unknown LTX model: %r" % (model,))
     return ["%s.safetensors.enc" % n for n in (TRANSFORMERS[model], *VAES.get(model, DEFAULT_VAES))]
+
+
+def model_branch(version, branches=None, timeout=30):
+    """The Hugging Face branch holding the LTX models of Jasna ``version`` (a tuple): the newest
+    numbered branch not newer than it. Upstream adds a branch only when the models change, named
+    after that release (Jasna 0.13.2 still loads branch 0.13.0), so there is none per release."""
+    if branches is None:
+        error = None
+        for url in REFS_APIS:
+            try:
+                request = urllib.request.Request(url, headers={"User-Agent": "stashify-runner"})
+                with urllib.request.urlopen(request, timeout=timeout) as response:
+                    branches = [b["name"] for b in json.load(response).get("branches", [])]
+                break
+            except (urllib.error.URLError, OSError, ValueError) as exc:
+                error = exc
+        else:
+            raise RuntimeError("could not list the LTX model branches (%s)" % error)
+    numbered = []
+    for name in branches:
+        try:
+            numbered.append(tuple(int(p) for p in name.split(".")))
+        except ValueError:
+            continue                      # "main" and the like
+    usable = [b for b in numbered if b <= tuple(version)]
+    if not usable:
+        raise RuntimeError("Hugging Face has no LTX model branch for Jasna %s" % ".".join(map(str, version)))
+    return ".".join(map(str, max(usable)))
 
 
 def fetch_manifest(branch, timeout=30):

@@ -296,7 +296,7 @@ def main():
         # no terminal here for jasna's "Download? [y/N]" prompt: fetch the models ourselves
         try:
             ltx_models.ensure(os.path.join(os.path.dirname(args.jasna), "model_weights", "ltx-restore"),
-                              args.restoration_model, ".".join(map(str, jver)), log)
+                              args.restoration_model, ltx_models.model_branch(jver), log)
         except (OSError, RuntimeError, ValueError) as exc:
             log("error: could not prepare the LTX model files: %s" % exc)
             return 1
@@ -337,8 +337,9 @@ def main():
         log("decensor: smart mode - restoring %d segment(s) only" % (args.segments.count(",") + 1))
     if args.restoration_model:
         argv += ["--restoration-model-name", args.restoration_model]
-        if args.ltx_auto_split:
-            argv += ["--ltx-auto-split", str(args.ltx_auto_split)]
+        if args.restoration_model.startswith("ltx"):
+            # always explicit: jasna >= 0.13.1 sends small mosaics to BasicVSR++ unless told 0
+            argv += ["--ltx-auto-split", str(args.ltx_auto_split or 0)]
         log("decensor: restoration model = " + args.restoration_model +
             (" (big mosaics only, >= %s%% of frame height)" % args.ltx_auto_split if args.ltx_auto_split else ""))
     if args.keep_frame_rate and jver and jver >= RETARGET_MODES_MIN:

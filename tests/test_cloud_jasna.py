@@ -144,7 +144,8 @@ class PresetTest(unittest.TestCase):
         self.assertEqual({p["label"] for p in cj.PRESETS.values()},
                          {"Sharper close-ups", "High detail", "High detail + sharper close-ups"})
         # Jasna 0.13 would otherwise save 60 fps at 30 fps with LTX; the result replaces the original
-        keep = ["--retarget-high-fps", "off"]
+        # and --ltx-auto-split 0: jasna >= 0.13.1 would otherwise restore small mosaics with BasicVSR++
+        keep = ["--ltx-auto-split", "0", "--retarget-high-fps", "off"]
         self.assertEqual(cj.preset_args("close-ups"), ["--restoration-model-name", "ltx", "--ltx-large-canvas"] + keep)
         self.assertEqual(cj.preset_args("detail"), ["--restoration-model-name", "ltx-8step"] + keep)
         self.assertEqual(cj.preset_args("detail-close-ups"),
@@ -1182,11 +1183,11 @@ class PlanArgsTest(unittest.TestCase):
 
     def test_job_args(self):
         self.assertEqual(cj.job_args("detail"),
-                         ["--restoration-model-name", "ltx-8step", "--retarget-high-fps", "off"])
+                         ["--restoration-model-name", "ltx-8step", "--ltx-auto-split", "0", "--retarget-high-fps", "off"])
         self.assertEqual(cj.job_args("detail", cj.Plan()), cj.preset_args("detail"))
         self.assertEqual(cj.job_args("close-ups", cj.plan_from_body(UPSCALE)),
-                         ["--restoration-model-name", "ltx", "--ltx-large-canvas", "--retarget-high-fps", "off",
-                          "--upscale", "span", "--upscale-height", "2160"])
+                         ["--restoration-model-name", "ltx", "--ltx-large-canvas", "--ltx-auto-split", "0",
+                          "--retarget-high-fps", "off", "--upscale", "span", "--upscale-height", "2160"])
         self.assertEqual(cj.job_args(None, cj.plan_from_body({"op": "upscale", "upscale": "rtx-super-res",
                                                               "upscale_height": 1440})),
                          ["--no-compile-basicvsrpp", "--upscale", "rtx-super-res", "--upscale-height", "1440"])
@@ -1194,12 +1195,12 @@ class PlanArgsTest(unittest.TestCase):
     def test_preset_args_are_not_shared(self):
         cj.job_args("detail", cj.plan_from_body(UPSCALE))
         self.assertEqual(cj.preset_args("detail"),
-                         ["--restoration-model-name", "ltx-8step", "--retarget-high-fps", "off"])
+                         ["--restoration-model-name", "ltx-8step", "--ltx-auto-split", "0", "--retarget-high-fps", "off"])
 
     def test_the_command(self):
         cmd = cj.run_command("/root/in/source.mkv", "detail", cj.plan_from_body(UPSCALE))
         self.assertIn("./jasna --input /root/in/source.mkv --output %s" % cj.REMOTE_OUT, cmd)
-        self.assertIn("--restoration-model-name ltx-8step --retarget-high-fps off --upscale span "
+        self.assertIn("--restoration-model-name ltx-8step --ltx-auto-split 0 --retarget-high-fps off --upscale span "
                       "--upscale-height 2160 --log-level info", cmd)
         plain = cj.run_command("/root/in/source.mkv", "detail")
         self.assertNotIn("--upscale", plain)

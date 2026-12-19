@@ -89,8 +89,10 @@ def preset_args(key):
     """The jasna options a preset stands for. Never --ltx-fast (RTX 50 only). Jasna 0.13 saves 60 fps
     at 30 fps with LTX unless told otherwise; the result replaces the original, so keep every frame."""
     p = PRESETS[key]
+    # --ltx-auto-split 0: LTX on every mosaic, as each preset promises (jasna >= 0.13.1 would
+    # otherwise send small mosaics to BasicVSR++)
     return (["--restoration-model-name", p["model"]] + (["--ltx-large-canvas"] if p["large_canvas"] else [])
-            + ["--retarget-high-fps", "off"])
+            + ["--ltx-auto-split", "0", "--retarget-high-fps", "off"])
 
 
 # -- hardware / pricing knowledge ------------------------------------------------ #
