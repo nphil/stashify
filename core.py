@@ -423,10 +423,11 @@ def runner_health(url, token="", timeout=(2, 4), retry_delay=0.25):
 
 def wake_runner(c):
     """Send a Wake-on-LAN magic packet for a runner entry that declares "mac".
-    Goes out as a LAN broadcast AND straight to the runner's own address: from
-    a bridge-networked container only the direct one leaves the host, and a
-    sleeping PC still answers for its address; a powered-off one needs the
-    broadcast, i.e. the coordinator on host networking."""
+    Goes out as a LAN broadcast AND straight to the runner's own address. Only the
+    broadcast is dependable: a PC that has slept a while stops answering for its
+    address, so the direct packet is lost. The broadcast leaves the NAS only with the
+    coordinator on host networking (the Unraid template's setting); from a bridge it
+    never reaches the LAN."""
     import socket
 
     mac = re.sub(r"[^0-9a-fA-F]", "", str(c.get("mac") or ""))

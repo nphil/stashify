@@ -72,6 +72,12 @@ ShipLog facts (learned 2026-08-14 by reading its source):
   content: `min-height`, never a fixed size + `overflow: hidden`. An ellipsis box gets
   `text-overflow` and vertical room for descenders (see `.ell`, base.css), and sits in a
   flex row with `min-width: 0`.
+- The `Stashify` container runs on **host networking** (template `<Network>host</Network>`) so the
+  Wake-on-LAN broadcast for sleeping runners (`core.wake_runner`, the dashboard's wake button)
+  reaches the LAN; from Docker's bridge it never left the NAS (verified 2026-12-19). It still
+  serves port 8710, and every dependency is addressed by LAN IP, so nothing else changed. A
+  host-networked container publishes no Docker port, so HomeLabber links its route by name
+  (`route_link stashify.nateshome.net Stashify`), not by port.
 - Deployment target is the unRAID server `beastnas` (reachable via
   `tailscale ssh root@beastnas`; port-22 SSH is closed, Tailscale SSH is in
   check mode so the user may need to approve a login URL). Containers

@@ -3,7 +3,7 @@
   <Name>Stashify</Name>
   <Repository>ghcr.io/nphil/stashify:latest</Repository>
   <Registry>https://github.com/nphil/stashify/pkgs/container/stashify</Registry>
-  <Network>bridge</Network>
+  <Network>host</Network>
   <MyIP/>
   <Shell>bash</Shell>
   <Privileged>false</Privileged>
